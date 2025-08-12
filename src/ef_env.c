@@ -507,7 +507,7 @@ static uint32_t get_next_env_addr(sector_meta_data_t sector, env_node_obj_t pre_
             addr = find_next_env_addr(addr, sector->addr + SECTOR_SIZE - SECTOR_HDR_DATA_SIZE);
 
             if (addr > sector->addr + SECTOR_SIZE || pre_env->len == 0) {
-                //TODO ÉÈÇøÁ¬ÐøÄ£Ê½
+                //TODO Ã‰ÃˆÃ‡Ã¸ÃÂ¬ÃÃ¸Ã„Â£ÃŠÂ½
                 return FAILED_ADDR;
             }
         } else {
@@ -542,7 +542,7 @@ static EfErrCode read_env(env_node_obj_t env)
         env->crc_is_ok = false;
         return EF_READ_ERR;
     } else if (env->len > SECTOR_SIZE - SECTOR_HDR_DATA_SIZE && env->len < ENV_AREA_SIZE) {
-        //TODO ÉÈÇøÁ¬ÐøÄ£Ê½£¬»òÕßÐ´Èë³¤¶ÈÃ»ÓÐÐ´ÈëÍêÕû
+        //TODO Ã‰ÃˆÃ‡Ã¸ÃÂ¬ÃÃ¸Ã„Â£ÃŠÂ½Â£Â¬Â»Ã²Ã•ÃŸÃÂ´ÃˆÃ«Â³Â¤Â¶ÃˆÃƒÂ»Ã“ÃÃÂ´ÃˆÃ«ÃÃªÃ•Ã»
         EF_ASSERT(0);
     }
 
@@ -1300,7 +1300,8 @@ static EfErrCode align_write(uint32_t addr, const uint32_t *buf, size_t size)
 static EfErrCode create_env_blob(sector_meta_data_t sector, const char *key, const void *value, size_t len)
 {
     EfErrCode result = EF_NO_ERR;
-    struct env_hdr_data env_hdr;
+    struct env_hdr_data *env_hdr;
+    uint8_t env_hdr_buf[ENV_HDR_DATA_SIZE];
     bool is_full = false;
     uint32_t env_addr = sector->empty_env;
 
@@ -1309,61 +1310,62 @@ static EfErrCode create_env_blob(sector_meta_data_t sector, const char *key, con
         return EF_ENV_NAME_ERR;
     }
 
-    memset(&env_hdr, 0xFF, sizeof(struct env_hdr_data));
-    env_hdr.magic = ENV_MAGIC_WORD;
-    env_hdr.name_len = strlen(key);
-    env_hdr.value_len = len;
-    env_hdr.len = ENV_HDR_DATA_SIZE + EF_WG_ALIGN(env_hdr.name_len) + EF_WG_ALIGN(env_hdr.value_len);
+    memset(env_hdr_buf, 0xFF, sizeof(env_hdr_buf));
+    env_hdr = (struct env_hdr_data *)env_hdr_buf;
+    env_hdr->magic = ENV_MAGIC_WORD;
+    env_hdr->name_len = strlen(key);
+    env_hdr->value_len = len;
+    env_hdr->len = ENV_HDR_DATA_SIZE + EF_WG_ALIGN(env_hdr->name_len) + EF_WG_ALIGN(env_hdr->value_len);
 
-    if (env_hdr.len > SECTOR_SIZE - SECTOR_HDR_DATA_SIZE) {
+    if (env_hdr->len > SECTOR_SIZE - SECTOR_HDR_DATA_SIZE) {
         EF_INFO("Error: The ENV size is too big\n");
         return EF_ENV_FULL;
     }
 
-    if (env_addr != FAILED_ADDR || (env_addr = new_env(sector, env_hdr.len)) != FAILED_ADDR) {
+    if (env_addr != FAILED_ADDR || (env_addr = new_env(sector, env_hdr->len)) != FAILED_ADDR) {
         size_t align_remain;
         /* update the sector status */
         if (result == EF_NO_ERR) {
-            result = update_sec_status(sector, env_hdr.len, &is_full);
+            result = update_sec_status(sector, env_hdr->len, &is_full);
         }
         if (result == EF_NO_ERR) {
             uint8_t ff = 0xFF;
             /* start calculate CRC32 */
-            env_hdr.crc32 = ef_calc_crc32(0, &env_hdr.name_len, ENV_HDR_DATA_SIZE - ENV_NAME_LEN_OFFSET);
-            env_hdr.crc32 = ef_calc_crc32(env_hdr.crc32, key, env_hdr.name_len);
-            align_remain = EF_WG_ALIGN(env_hdr.name_len) - env_hdr.name_len;
+            env_hdr->crc32 = ef_calc_crc32(0, &env_hdr->name_len, ENV_HDR_DATA_SIZE - ENV_NAME_LEN_OFFSET);
+            env_hdr->crc32 = ef_calc_crc32(env_hdr->crc32, key, env_hdr->name_len);
+            align_remain = EF_WG_ALIGN(env_hdr->name_len) - env_hdr->name_len;
             while (align_remain--) {
-                env_hdr.crc32 = ef_calc_crc32(env_hdr.crc32, &ff, 1);
+                env_hdr->crc32 = ef_calc_crc32(env_hdr->crc32, &ff, 1);
             }
-            env_hdr.crc32 = ef_calc_crc32(env_hdr.crc32, value, env_hdr.value_len);
-            align_remain = EF_WG_ALIGN(env_hdr.value_len) - env_hdr.value_len;
+            env_hdr->crc32 = ef_calc_crc32(env_hdr->crc32, value, env_hdr->value_len);
+            align_remain = EF_WG_ALIGN(env_hdr->value_len) - env_hdr->value_len;
             while (align_remain--) {
-                env_hdr.crc32 = ef_calc_crc32(env_hdr.crc32, &ff, 1);
+                env_hdr->crc32 = ef_calc_crc32(env_hdr->crc32, &ff, 1);
             }
             /* write ENV header data */
-            result = write_env_hdr(env_addr, &env_hdr);
+            result = write_env_hdr(env_addr, env_hdr);
 
         }
         /* write key name */
         if (result == EF_NO_ERR) {
-            result = align_write(env_addr + ENV_HDR_DATA_SIZE, (uint32_t *) key, env_hdr.name_len);
+            result = align_write(env_addr + ENV_HDR_DATA_SIZE, (uint32_t *) key, env_hdr->name_len);
 
 #ifdef EF_ENV_USING_CACHE
             if (!is_full) {
                 update_sector_cache(sector->addr,
-                        env_addr + ENV_HDR_DATA_SIZE + EF_WG_ALIGN(env_hdr.name_len) + EF_WG_ALIGN(env_hdr.value_len));
+                        env_addr + ENV_HDR_DATA_SIZE + EF_WG_ALIGN(env_hdr->name_len) + EF_WG_ALIGN(env_hdr->value_len));
             }
-            update_env_cache(key, env_hdr.name_len, env_addr);
+            update_env_cache(key, env_hdr->name_len, env_addr);
 #endif /* EF_ENV_USING_CACHE */
         }
         /* write value */
         if (result == EF_NO_ERR) {
-            result = align_write(env_addr + ENV_HDR_DATA_SIZE + EF_WG_ALIGN(env_hdr.name_len), value,
-                    env_hdr.value_len);
+            result = align_write(env_addr + ENV_HDR_DATA_SIZE + EF_WG_ALIGN(env_hdr->name_len), value,
+                    env_hdr->value_len);
         }
         /* change the ENV status to ENV_WRITE */
         if (result == EF_NO_ERR) {
-            result = write_status(env_addr, env_hdr.status_table, ENV_STATUS_NUM, ENV_WRITE);
+            result = write_status(env_addr, env_hdr->status_table, ENV_STATUS_NUM, ENV_WRITE);
         }
         /* trigger GC collect when current sector is full */
         if (result == EF_NO_ERR && is_full) {
@@ -1726,7 +1728,7 @@ static bool check_and_recovery_env_cb(env_node_obj_t env, void *arg1, void *arg2
     } else if (env->status == ENV_PRE_WRITE) {
         uint8_t status_table[ENV_STATUS_TABLE_SIZE];
         /* the ENV has not write finish, change the status to error */
-        //TODO »æÖÆÒì³£´¦ÀíµÄ×´Ì¬×°»»Í¼
+        //TODO Â»Ã¦Ã–Ã†Ã’Ã¬Â³Â£Â´Â¦Ã€Ã­ÂµÃ„Ã—Â´ÃŒÂ¬Ã—Â°Â»Â»ÃÂ¼
         write_status(env->addr.start, status_table, ENV_STATUS_NUM, ENV_ERR_HDR);
         return true;
     }
